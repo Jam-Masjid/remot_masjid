@@ -18,9 +18,18 @@ class RemoteActivity : Activity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            allowFileAccess = true
+            allowFileAccess = false
+            allowContentAccess = true
         }
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                return request.isForMainFrame
+            }
+            override fun onPageFinished(view: WebView, url: String) {
+                val prefix = localSubnet()
+                if (prefix != null) view.evaluateJavascript("window.localSubnet = " + org.json.JSONObject.quote(prefix), null)
+            }
+        }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 webView: WebView?,
@@ -45,7 +54,25 @@ class RemoteActivity : Activity() {
             }
         }
         setContentView(webView)
-        webView.loadUrl("file:///android_asset/remote.html")
+        // Trusted bundled HTML with a normal HTTP origin for cross-origin LAN/HTTPS fetch.
+        val html = assets.open("remote.html").bufferedReader().use { it.readText() }
+        webView.loadDataWithBaseURL("http://remote.smartmasjid.local/", html, "text/html", "UTF-8", null)
+    }
+
+    private fun localSubnet(): String? {
+        return try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val network = interfaces.nextElement()
+                if (!network.isUp || network.isLoopback || !network.name.startsWith("wlan")) continue
+                for (address in network.interfaceAddresses) {
+                    if (address.address is java.net.Inet4Address && address.networkPrefixLength.toInt() == 24) {
+                        return address.address.hostAddress?.substringBeforeLast('.')
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) { null }
     }
 
     @Deprecated("Deprecated in Java")
@@ -68,3 +95,4 @@ class RemoteActivity : Activity() {
         }
     }
 }
+
