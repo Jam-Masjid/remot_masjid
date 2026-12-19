@@ -15,6 +15,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node for pairing tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test automatic pairing
+        run: node --test tests/remote.test.mjs
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
@@ -44,3 +52,4 @@ jobs:
         with:
           name: Remote-SmartMasjid-apk
           path: dist/Remote-SmartMasjid.apk
+

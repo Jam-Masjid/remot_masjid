@@ -5,6 +5,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.ValueCallback
+import android.webkit.JavascriptInterface
+import android.util.AtomicFile
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.net.URI
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,13 +28,14 @@ class RemoteActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = true
         }
+        webView.addJavascriptInterface(CloudCredentialStore(this), "RemotCloud")
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
-                return request.isForMainFrame
+                return true // Only the bundled main document may execute; never load external frames.
             }
             override fun onPageFinished(view: WebView, url: String) {
                 val prefix = localSubnet()
-                if (prefix != null) view.evaluateJavascript("window.localSubnet = " + org.json.JSONObject.quote(prefix), null)
+                if (prefix != null) view.evaluateJavascript("window.onLocalSubnet && window.onLocalSubnet(" + JSONObject.quote(prefix) + ")", null)
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -96,3 +104,50 @@ class RemoteActivity : Activity() {
     }
 }
 
+
+/** Native app-private, non-backed-up device credentials. Never store the credential in WebView localStorage. */
+class CloudCredentialStore(activity: Activity) {
+    private val file = AtomicFile(File(activity.noBackupFilesDir, "masjid_online_session.json"))
+    private val tokenPattern = Regex("[a-zA-Z0-9_-]{32,256}")
+    private fun hex(value: ByteArray) = value.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    @Synchronized @JavascriptInterface
+    fun load(): String = try {
+        val data = JSONObject(String(file.readFully(), Charsets.UTF_8))
+        if (!valid(data.optString("base"), data.optString("secret"))) "{}" else data.toString()
+    } catch (_: Exception) { "{}" }
+
+    @JavascriptInterface
+    fun newPairing(): String {
+        val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val secret = "pm_" + hex(bytes)
+        val hash = hex(MessageDigest.getInstance("SHA-256").digest(secret.toByteArray(Charsets.UTF_8)))
+        return JSONObject().put("secret", secret).put("hash", hash).toString()
+    }
+
+    @Synchronized @JavascriptInterface
+    fun save(base: String, secret: String): Boolean {
+        if (!valid(base, secret)) return false
+        var stream: java.io.FileOutputStream? = null
+        return try {
+            val output = file.startWrite()
+            stream = output
+            output.write(JSONObject().put("base", base).put("secret", secret).toString().toByteArray(Charsets.UTF_8))
+            file.finishWrite(output)
+            true
+        } catch (_: Exception) {
+            stream?.let { file.failWrite(it) }
+            false
+        }
+    }
+
+    @Synchronized @JavascriptInterface
+    fun forget() { file.delete() }
+
+    private fun valid(base: String, secret: String): Boolean = try {
+        val uri = URI(base)
+        uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+            uri.port == -1 && uri.query == null && uri.fragment == null &&
+            (uri.path.isNullOrEmpty() || uri.path == "/") && tokenPattern.matches(secret)
+    } catch (_: Exception) { false }
+}
