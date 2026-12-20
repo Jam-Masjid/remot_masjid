@@ -46,14 +46,15 @@ class RemoteActivity : Activity() {
             ): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = filePathCallback
+                val isVideo = fileChooserParams?.acceptTypes?.any { it.startsWith("video/") || it.contains(".mp4") } == true
                 val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    type = if (isVideo) "video/mp4" else "image/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, !isVideo)
                 }
                 return try {
                     @Suppress("DEPRECATION")
-                    startActivityForResult(Intent.createChooser(intent, "Pilih Foto Masjid"), 2001)
+                    startActivityForResult(Intent.createChooser(intent, if (isVideo) "Pilih Video Masjid" else "Pilih Foto Masjid"), 2001)
                     true
                 } catch (_: Exception) {
                     fileCallback = null
