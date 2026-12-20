@@ -9,11 +9,12 @@ const BASE='https://jam-masjid-relay.donyfar90.workers.dev';
 const SECRET='pm_'+'ab'.repeat(32);
 const HASH='ab'.repeat(32);
 const state=()=>({ok:true,online:true,config:{mosque:'Masjid Uji',announcement:'Lama'},pending:null});
-function fixture(saved=null,{reject=false,frameStyle}={}) {
+function fixture(saved=null,{reject=false,frameStyle,online=true,networkError=false}={}) {
   let stored=saved;
+  let simulatedOnline=online, simulatedNetworkError=networkError;
   const nodes=new Map(), calls=[];
   const get=id=>{
-    if(!nodes.has(id)) nodes.set(id,{value:'',textContent:'',hidden:id==='onlinePanel',disabled:false,style:{},classList:{toggle(){}},setAttribute(){},addEventListener(){}});
+    if(!nodes.has(id)) {const classes=new Set();nodes.set(id,{value:'',textContent:'',hidden:id==='onlinePanel'||id==='cloudConnBadge',disabled:false,style:{},classList:{toggle(c,on){on?classes.add(c):classes.delete(c);},contains(c){return classes.has(c);}},setAttribute(){},addEventListener(){}});}
     return nodes.get(id);
   };
   const storage=new Map(), window={RemotCloud:{
@@ -23,7 +24,7 @@ function fixture(saved=null,{reject=false,frameStyle}={}) {
   const fetchMock=async(url,options={})=>{
     calls.push({url,options});
     if(url.endsWith('/api/pair')) return new Response(JSON.stringify({paired:true,mosque:'Masjid Uji',cloudPairPending:true}));
-    if(url.endsWith('/remote/state')) { const data=state(); if(frameStyle!==undefined)data.config.frameStyle=frameStyle; return new Response(JSON.stringify(reject?{ok:false,error:'Token tidak valid'}:data),{status:reject?401:200}); }
+    if(url.endsWith('/remote/state')) { if(simulatedNetworkError)throw new Error('Network unavailable');const data=state();data.online=simulatedOnline; if(frameStyle!==undefined)data.config.frameStyle=frameStyle; return new Response(JSON.stringify(reject?{ok:false,error:'Token tidak valid'}:data),{status:reject?401:200}); }
     if(url.endsWith('/remote/update')) return new Response(JSON.stringify({ok:true,id:'update-1'}),{status:202});
     throw Error('Unexpected request '+url);
   };
@@ -33,7 +34,7 @@ function fixture(saved=null,{reject=false,frameStyle}={}) {
     setTimeout:()=>1,clearTimeout:()=>{},console});
   vm.runInContext(code,ctx);
   vm.runInContext('loadAllConfig = async()=>{};',ctx);
-  return {get,calls,storage,ctx,stored:()=>stored,pair:()=>vm.runInContext('pairDevice()',ctx)};
+  return {get,calls,storage,ctx,setOnline:v=>{simulatedOnline=v;},setNetworkError:v=>{simulatedNetworkError=v;},stored:()=>stored,pair:()=>vm.runInContext('pairDevice()',ctx)};
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 test('default URL; LAN pairing sends hash only; approval persists app credential and opens Online',async()=>{
@@ -53,6 +54,10 @@ test('stored access reconnects automatically after reopening',async()=>{
   const f=fixture({base:BASE,secret:SECRET}); await settle();
   assert.equal(f.get('onlinePanel').hidden,false);
   assert.equal(f.get('cloudTV').textContent,'TV online');
+  assert.equal(f.get('connBadge').hidden,true);
+  assert.equal(f.get('cloudConnBadge').hidden,false);
+  assert.equal(f.get('cloudConnBadge').textContent,'Online: TV terhubung');
+  assert.equal(f.get('cloudConnBadge').classList.contains('connected'),true);
   assert.equal(f.calls[0].url,BASE+'/remote/state');
   assert.equal(f.get('cloudToken').value,'');
 });
@@ -60,6 +65,8 @@ test('revoked access clears private credential and asks for pairing again',async
   const f=fixture({base:BASE,secret:SECRET},{reject:true}); await settle();
   assert.equal(f.stored(),null);
   assert.equal(f.get('cloudTV').textContent,'Akses ditolak');
+  assert.equal(f.get('cloudConnBadge').textContent,'Online: akses ditolak');
+  assert.equal(f.get('cloudConnBadge').classList.contains('connected'),false);
   assert.equal(f.get('cloudEditor').hidden,true);
 });
 
@@ -73,4 +80,35 @@ test('frame controls are enabled only when TV supports it, and online payload co
   await vm.runInContext('sendCloud()',f.ctx);
   const update=f.calls.find(c=>c.url.endsWith('/remote/update'));
   assert.deepEqual(JSON.parse(update.options.body),{patch:{frameStyle:'heritage'},base:{frameStyle:'modern'}});
+});
+
+test('online badge is independent of failed local pairing and follows the chosen tab',async()=>{
+ const f=fixture({base:BASE,secret:SECRET});await settle();
+ vm.runInContext("setConnectedBadge(false,'Wi-Fi lokal: tidak terhubung')",f.ctx);
+ assert.equal(f.get('connBadge').hidden,true);
+ assert.equal(f.get('cloudConnBadge').textContent,'Online: TV terhubung');
+ vm.runInContext("setMode('local')",f.ctx);
+ assert.equal(f.get('connBadge').hidden,false);
+ assert.equal(f.get('cloudConnBadge').hidden,true);
+ vm.runInContext("setMode('online')",f.ctx);await settle();
+ assert.equal(f.get('connBadge').hidden,true);
+ assert.equal(f.get('cloudConnBadge').hidden,false);
+ assert.equal(f.get('cloudConnBadge').textContent,'Online: TV terhubung');
+ assert.match(html,/\.badge-status\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+});
+
+test('online badge distinguishes TV offline, lost internet and reconnect without forgetting credentials',async()=>{
+ const f=fixture({base:BASE,secret:SECRET},{online:false});await settle();
+ assert.equal(f.get('cloudTV').textContent,'TV offline');
+ assert.equal(f.get('cloudConnBadge').textContent,'Online: Worker aktif, TV offline');
+ assert.equal(f.get('cloudConnBadge').classList.contains('connected'),false);
+ f.setNetworkError(true);await vm.runInContext('pollCloud()',f.ctx);
+ assert.equal(f.get('cloudConnBadge').textContent,'Online: koneksi terputus');
+ assert.deepEqual(f.stored(),{base:BASE,secret:SECRET});
+ f.setNetworkError(false);f.setOnline(true);await vm.runInContext('pollCloud()',f.ctx);
+ assert.equal(f.get('cloudConnBadge').textContent,'Online: TV terhubung');
+ assert.equal(f.get('cloudConnBadge').classList.contains('connected'),true);
+ vm.runInContext('forgetCloud()',f.ctx);
+ assert.equal(f.get('cloudConnBadge').textContent,'Online: belum terhubung');
+ assert.equal(f.get('cloudConnBadge').classList.contains('connected'),false);
 });
