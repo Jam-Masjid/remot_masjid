@@ -6,3 +6,10 @@ Gunakan bersama APK Jam Masjid dari branch development/modern-online.
 - Token online tidak disimpan di localStorage dan credential hasil pairing tidak dikirim ke LAN. PIN LAN tidak dikirim ke Worker. Pilih Wi-Fi lokal saat internet putus. Untuk mencabut akses server, pilih Kelola akses remot pada TV.
 - Panduan Cloudflare: https://github.com/Jam-Masjid/Jam_Masjid-pembaruan-file/tree/development/modern-online/cloudflare
 - Build debug dari menu Actions; pilih branch development/modern-online. Uji APK di perangkat asli sebelum merge.
+
+## Pilihan desain frame TV
+
+- Enam desain asli: Modern Hijau (default lama), Panorama Terang, Panel Kiri, Panel Kanan, Analog Klasik, dan Digital Besar.
+- TV: Pengaturan → Desain frame TV → pilih pratinjau → Simpan Pengaturan.
+- Remot: pada Wi-Fi lokal pilih Identitas Masjid & Mode Layar; untuk jarak jauh pilih Desain frame TV pada tab Online dan kirim perubahan. Preview adalah ilustrasi susunan, bukan foto masjid sebenarnya.
+- Frame tersimpan bersama konfigurasi; jadwal salat, teks, foto, slide informasi, mode YouTube, iqomah dan akses online tetap menggunakan data yang sama. Jika TV lama belum mendukung frame, pilihan pada remot dinonaktifkan sampai TV diperbarui.
