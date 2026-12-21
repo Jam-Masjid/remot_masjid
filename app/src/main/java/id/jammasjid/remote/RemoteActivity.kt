@@ -17,11 +17,13 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 
 class RemoteActivity : Activity() {
+    private lateinit var remoteWebView: WebView
+    private var pageReady = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val webView = WebView(this)
+        val webView = WebView(this).also { remoteWebView = it }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -34,8 +36,8 @@ class RemoteActivity : Activity() {
                 return true // Only the bundled main document may execute; never load external frames.
             }
             override fun onPageFinished(view: WebView, url: String) {
-                val prefix = localSubnet()
-                if (prefix != null) view.evaluateJavascript("window.onLocalSubnet && window.onLocalSubnet(" + JSONObject.quote(prefix) + ")", null)
+                pageReady = true
+                reconnectRemote()
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -66,6 +68,20 @@ class RemoteActivity : Activity() {
         // Trusted bundled HTML with a normal HTTP origin for cross-origin LAN/HTTPS fetch.
         val html = assets.open("remote.html").bufferedReader().use { it.readText() }
         webView.loadDataWithBaseURL("http://remote.smartmasjid.local/", html, "text/html", "UTF-8", null)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::remoteWebView.isInitialized) {
+            remoteWebView.onResume()
+            reconnectRemote()
+        }
+    }
+
+    private fun reconnectRemote() {
+        if (!pageReady || !::remoteWebView.isInitialized) return
+        val prefix = localSubnet()?.let { JSONObject.quote(it) } ?: "null"
+        remoteWebView.evaluateJavascript("window.onRemoteResume && window.onRemoteResume(" + prefix + ")", null)
     }
 
     private fun localSubnet(): String? {
