@@ -37,8 +37,8 @@ android {
         minSdk 23
         targetSdk 35
         def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
-        versionCode 10 + build
-        versionName "1.0.${build}"
+        versionCode 100 + build
+        versionName "1.1.${build}"
     }
 
     compileOptions {
